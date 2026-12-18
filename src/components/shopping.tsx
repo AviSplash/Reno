@@ -29,7 +29,9 @@ export function ShoppingList({
   onToggle,
   currency,
   taxPct,
+  note,
 }: {
+  note?: string;
   title: string;
   lines: ShopLine[];
   purchased: Record<string, boolean>;
@@ -120,7 +122,7 @@ export function ShoppingList({
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-zinc-500">Quantities include your overage settings. Prices are estimates you can edit in Materials; check the store before buying.</p>
+      <p className="text-[11px] text-zinc-500">{note ?? 'Quantities include your overage settings. Prices are estimates you can edit in Materials; check the store before buying.'}</p>
     </div>
   );
 }
