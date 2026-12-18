@@ -1,5 +1,6 @@
 'use client';
 
+import { useDark } from '@/components/theme';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -26,6 +27,7 @@ export function Wood3D() {
   const explode = useWood((s) => s.explode);
   const fitToken = useWood((s) => s.fitToken);
   const active = useWood((s) => s.activeView === '3d');
+  const dark = useDark();
   const host = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
   const fitted = useRef(false);
@@ -42,7 +44,7 @@ export function Wood3D() {
       return;
     }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.setClearColor(0xf4f4f5);
+    renderer.setClearColor(scenePalette().bg);
     el.appendChild(renderer.domElement);
     renderer.domElement.style.display = 'block';
     const scene = new THREE.Scene();
@@ -56,7 +58,7 @@ export function Wood3D() {
     const fill = new THREE.DirectionalLight(0xffffff, 0.5);
     fill.position.set(-80, 60, 40);
     scene.add(fill);
-    const grid = new THREE.GridHelper(240, 20, 0xc4c4cc, 0xe0e0e6);
+    const grid = new THREE.GridHelper(240, 20, scenePalette().grid, scenePalette().gridMinor);
     grid.rotation.x = Math.PI / 2; // lie in the XY plane (z up)
     scene.add(grid);
     const group = new THREE.Group();
@@ -115,7 +117,7 @@ export function Wood3D() {
     };
   }, []);
 
-  // rebuild meshes when the project, selection or explode amount changes
+  // rebuild meshes when the project, selection, explode amount or light/dark mode changes
   useEffect(() => {
     const c = ctx.current;
     if (!c) return;
@@ -125,7 +127,7 @@ export function Wood3D() {
       fitted.current = true;
     }
     c.render();
-  }, [p, sel, explode]);
+  }, [p, sel, explode, dark]);
 
   useEffect(() => {
     const c = ctx.current;
@@ -228,18 +230,24 @@ function buildMeshes(c: Ctx, p: WoodProject, sel: string[], explode: number) {
     edges.rotation.copy(mesh.rotation);
     c.group.add(edges);
   }
-  // grid sized to the project
-  if (b) {
-    const span = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, 24);
-    const size = Math.ceil((span * 1.6) / 12) * 12;
-    c.scene.remove(c.grid);
-    c.grid.geometry.dispose();
-    (c.grid.material as THREE.Material).dispose();
-    c.grid = new THREE.GridHelper(size, Math.max(2, size / 12), 0xc4c4cc, 0xe0e0e6);
-    c.grid.rotation.x = Math.PI / 2;
-    c.grid.position.set(center.x, center.y, Math.min(0, b.min.z) - 0.01);
-    c.scene.add(c.grid);
-  }
+  // grid sized to the project (and coloured for light / dark mode)
+  const span = b ? Math.max(b.max.x - b.min.x, b.max.y - b.min.y, 24) : 150;
+  const size = Math.ceil((span * 1.6) / 12) * 12;
+  const pal = scenePalette();
+  c.scene.remove(c.grid);
+  c.grid.geometry.dispose();
+  (c.grid.material as THREE.Material).dispose();
+  c.grid = new THREE.GridHelper(size, Math.max(2, size / 12), pal.grid, pal.gridMinor);
+  c.grid.rotation.x = Math.PI / 2;
+  c.grid.position.set(center.x, center.y, (b ? Math.min(0, b.min.z) : 0) - 0.01);
+  c.scene.add(c.grid);
+  c.renderer.setClearColor(pal.bg);
+}
+
+function scenePalette() {
+  return document.documentElement.classList.contains('dark')
+    ? { bg: 0x1b1b1f, grid: 0x45454d, gridMinor: 0x2c2c32 }
+    : { bg: 0xf4f4f5, grid: 0xc4c4cc, gridMinor: 0xe0e0e6 };
 }
 
 function fitCamera(c: Ctx, p: WoodProject) {

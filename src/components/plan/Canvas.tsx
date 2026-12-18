@@ -23,7 +23,8 @@ import {
 import { formatLength, niceGridStep, parseLength, defaultUnitFor } from '@/lib/units';
 import { FURNITURE_BY_KEY, makeItem } from '@/lib/catalog';
 import { uid } from '@/lib/id';
-import { DimensionLine, ItemShape, OpeningShape, PlanDrawing, THEMES, hostGeom, type Theme } from './render';
+import { DARK_THEME, DimensionLine, ItemShape, OpeningShape, PlanDrawing, THEMES, hostGeom, type Theme } from './render';
+import { useDark } from '@/components/theme';
 import { collection, findEl, isLocked, usePlan, type Sel } from './store';
 
 /* ------------------------------------------------------------------ */
@@ -136,7 +137,8 @@ export function PlanCanvas() {
   const [marquee, setMarquee] = useState<{ a: Vec; b: Vec } | null>(null);
   const [guides, setGuides] = useState<Guides>({});
   const [cursor, setCursor] = useState('default');
-  const theme: Theme = THEMES[project.settings.theme];
+  const dark = useDark();
+  const theme: Theme = dark && project.settings.theme === 'paper' ? DARK_THEME : THEMES[project.settings.theme];
   const units = project.settings.units;
   const sc = view.scale;
 

@@ -10,7 +10,8 @@ import { clearBackup, loadProject, readBackup } from '@/lib/client/storage';
 import { cx, Tabs } from '@/components/ui';
 import { ConflictBanner, SaveBadge } from '@/components/SaveBadge';
 import { useAutosave, type SaveStoreApi } from '@/components/useAutosave';
-import { addPart, deleteSel, duplicateSel, nudgeSel, selectAllParts, toggleLockSel } from './actions';
+import { ThemeToggle } from '@/components/theme';
+import { addPart, copySel, cutSel, deleteSel, duplicateSel, nudgeSel, pasteClipboard, selectAllParts, toggleLockSel } from './actions';
 import { OrthoViewPane } from './OrthoView';
 import { PartPanel, PartsList, ProjectPanel, StockPanel } from './Panels';
 import { WoodModals } from './Modals';
@@ -102,6 +103,20 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
       if (mod && k === 'z' && !e.shiftKey) s.undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) s.redo();
       else if (mod && k === 'd') duplicateSel();
+      else if (mod && k === 'c') {
+        const n = copySel();
+        if (n) flash(`Copied ${n} part${n === 1 ? '' : 's'}`);
+        else handled = false; // nothing selected: leave normal text copy alone
+      } else if (mod && k === 'x') {
+        const before = s.sel.length;
+        const n = cutSel();
+        if (before) flash(n < before ? `Cut ${n}; locked parts were copied but not removed` : `Cut ${n} part${n === 1 ? '' : 's'}`);
+        else handled = false;
+      } else if (mod && k === 'v') {
+        const ids = pasteClipboard();
+        if (ids.length) flash(`Pasted ${ids.length} part${ids.length === 1 ? '' : 's'}`);
+        else handled = false;
+      }
       else if (mod && k === 'a') selectAllParts();
       else if (mod && k === 's') void saveNow();
       else if (mod) handled = false;
@@ -201,6 +216,7 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
           <button className="btn" onClick={() => set({ modal: 'shopping' })} title="Shopping list">
             <ShoppingCart size={13} /> <span className="font-mono">{formatMoney(total, p.settings.currency)}</span>
           </button>
+          <ThemeToggle />
           <button className="btn btn-ghost px-1.5" onClick={() => set({ modal: 'help' })} title="Help (?)">
             <CircleHelp size={14} />
           </button>

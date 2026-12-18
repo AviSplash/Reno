@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeToggle } from '@/components/theme';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
@@ -80,6 +81,7 @@ export default function LoginPage() {
             <path d="M7 25V12l9-6 9 6v13h-6v-7h-6v7z" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
           </svg>
           <h1 className="text-lg font-semibold">Reno</h1>
+          <ThemeToggle className="ml-auto" />
         </div>
         <Suspense>
           <LoginForm />

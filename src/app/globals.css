@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* dark: utilities follow the .dark class on <html> (set by the theme toggle) */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -10,10 +13,89 @@ body {
   height: 100%;
 }
 
+:root {
+  /* 2D drawing colours (woodworking views) */
+  --cad-grid: #eef0f3;
+  --cad-grid-major: #dde1e7;
+  --cad-ground: #a1a1aa;
+  --cad-dim: #52525b;
+  --cad-halo: #ffffff;
+  --cad-sel: #2563eb;
+}
+
 body {
-  background: #f4f4f5;
-  color: #18181b;
+  background: var(--app-bg, #f4f4f5);
+  color: var(--color-zinc-900);
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * Dark mode: the whole UI is built from Tailwind's colour variables, so dark mode
+ * remaps them here instead of adding dark: classes everywhere. Greys get a dark
+ * ramp (white = panel surface); accent tints swap light and dark ends (50 <-> 950 ...),
+ * and the strong accents (400-600) stay as they are.
+ */
+.dark {
+  color-scheme: dark;
+  --app-bg: #141416;
+  --cad-grid: #25252a;
+  --cad-grid-major: #313137;
+  --cad-ground: #71717a;
+  --cad-dim: #b4b4bc;
+  --cad-halo: #1d1d21;
+  --cad-sel: #60a5fa;
+  --color-white: #1d1d21;
+  --color-zinc-50: #232328;
+  --color-zinc-100: #2a2a30;
+  --color-zinc-200: #35353c;
+  --color-zinc-300: #46464e;
+  --color-zinc-400: #7d7d87;
+  --color-zinc-500: #9a9aa4;
+  --color-zinc-600: #b1b1ba;
+  --color-zinc-700: #cbcbd3;
+  --color-zinc-800: #dddde3;
+  --color-zinc-900: #ececf0;
+  --color-zinc-950: #f6f6f8;
+  --color-blue-50: oklch(28.2% 0.091 267.935);
+  --color-blue-950: oklch(97% 0.014 254.604);
+  --color-blue-100: oklch(37.9% 0.146 265.522);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-blue-200: oklch(42.4% 0.199 265.638);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-300: oklch(48.8% 0.243 264.376);
+  --color-blue-700: oklch(80.9% 0.105 251.813);
+  --color-amber-50: oklch(27.9% 0.077 45.635);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-amber-100: oklch(41.4% 0.112 45.904);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-700: oklch(87.9% 0.169 91.605);
+  --color-red-50: oklch(25.8% 0.092 26.042);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-700: oklch(80.8% 0.114 19.571);
+  --color-emerald-50: oklch(26.2% 0.051 172.552);
+  --color-emerald-950: oklch(97.9% 0.021 166.113);
+  --color-emerald-100: oklch(37.8% 0.077 168.94);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-700: oklch(84.5% 0.143 164.978);
+  --color-orange-50: oklch(26.6% 0.079 36.259);
+  --color-orange-950: oklch(98% 0.016 73.684);
+  --color-orange-100: oklch(40.8% 0.123 38.172);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-orange-200: oklch(47% 0.157 37.304);
+  --color-orange-800: oklch(90.1% 0.076 70.697);
+  --color-orange-300: oklch(55.3% 0.195 38.402);
+  --color-orange-700: oklch(83.7% 0.128 66.29);
 }
 
 @layer components {
@@ -27,7 +109,7 @@ body {
     @apply inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded border border-zinc-300 bg-white px-2 text-[13px] font-medium text-zinc-800 select-none hover:bg-zinc-50 active:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply border-blue-600 bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800;
+    @apply border-blue-600 bg-blue-600 text-[#fff] hover:border-blue-500 hover:bg-blue-500 active:bg-blue-600;
   }
   .btn-danger {
     @apply border-red-300 text-red-700 hover:bg-red-50;

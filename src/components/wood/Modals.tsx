@@ -236,6 +236,8 @@ const KEYS: [string, string][] = [
   ['3D: drag / right-drag', 'Orbit / pan'],
   ['B', 'Add a board'],
   ['Del', 'Delete'],
+  ['Ctrl+C / Ctrl+V', 'Copy / paste parts (also between projects)'],
+  ['Ctrl+X', 'Cut'],
   ['Ctrl+D', 'Duplicate'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['Arrows', 'Nudge in the active view (Shift: ×8)'],
@@ -257,6 +259,7 @@ function HelpModal({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-3 space-y-1 text-[12px] text-zinc-600">
         <p>X runs left–right, Y runs front–back, Z is up. Every part is a box: set its size and position, or drag it in the Top, Front and Side views.</p>
+        <p>On a Mac, use Cmd in place of Ctrl.</p>
         <p>Lumber uses actual sizes (a 2x4 is 1-1/2&quot; × 3-1/2&quot;). Change prices and sizes in the Stock tab.</p>
       </div>
     </Modal>

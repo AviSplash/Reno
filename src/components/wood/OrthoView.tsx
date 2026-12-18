@@ -304,9 +304,9 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
     for (let y = y0; y <= y1 && n < 3000; y += step, n++) (isMaj(y) ? (maj += `M${x0},${y}H${x1}`) : (minor += `M${x0},${y}H${x1}`));
     return (
       <g pointerEvents="none">
-        <path d={minor} stroke="#eef0f3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        <path d={maj} stroke="#dde1e7" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        {view !== 'top' && <line x1={x0} x2={x1} y1={0} y2={0} stroke="#a1a1aa" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+        <path d={minor} style={{ stroke: 'var(--cad-grid)' }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <path d={maj} style={{ stroke: 'var(--cad-grid-major)' }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        {view !== 'top' && <line x1={x0} x2={x1} y1={0} y2={0} style={{ stroke: 'var(--cad-ground)' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
       </g>
     );
   }, [sc, units, v.x, v.y, size.w, size.h, view]);
@@ -419,8 +419,8 @@ function SelectedOverlay({ view, part, sc, units, showHandles }: { view: OrthoVi
   return (
     <g>
       <g pointerEvents="none">
-        <WDim a={{ x: x0, y: y0 }} b={{ x: x1, y: y0 }} off={-12 / sc} sc={sc} units={units} color="#2563eb" />
-        <WDim a={{ x: x0, y: y1 }} b={{ x: x0, y: y0 }} off={-12 / sc} sc={sc} units={units} color="#2563eb" vertical />
+        <WDim a={{ x: x0, y: y0 }} b={{ x: x1, y: y0 }} off={-12 / sc} sc={sc} units={units} color="var(--cad-sel)" />
+        <WDim a={{ x: x0, y: y1 }} b={{ x: x0, y: y0 }} off={-12 / sc} sc={sc} units={units} color="var(--cad-sel)" vertical />
       </g>
       {showHandles &&
         handles.map((h) => (
@@ -446,14 +446,14 @@ function SelectedOverlay({ view, part, sc, units, showHandles }: { view: OrthoVi
 }
 
 /** Dimension line in view space. For horizontal dims `off` moves it down (+) / up (-). */
-function WDim({ a, b, off, sc, units, color = '#52525b', vertical }: { a: Vec; b: Vec; off: number; sc: number; units: Units; color?: string; vertical?: boolean }) {
+function WDim({ a, b, off, sc, units, color = 'var(--cad-dim)', vertical }: { a: Vec; b: Vec; off: number; sc: number; units: Units; color?: string; vertical?: boolean }) {
   const L = Math.hypot(b.x - a.x, b.y - a.y);
   if (L < 1e-6) return null;
   const A = vertical ? { x: a.x + off, y: a.y } : { x: a.x, y: a.y + off };
   const B = vertical ? { x: b.x + off, y: b.y } : { x: b.x, y: b.y + off };
   const mid = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
   const t = 4 / sc;
-  const st = { stroke: color, strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const };
+  const st = { style: { stroke: color }, strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const };
   return (
     <g>
       <line x1={a.x} y1={a.y} x2={A.x} y2={A.y} {...st} strokeOpacity={0.5} />
@@ -467,10 +467,9 @@ function WDim({ a, b, off, sc, units, color = '#52525b', vertical }: { a: Vec; b
         fontSize={11 / sc}
         textAnchor="middle"
         dy={vertical ? undefined : -3 / sc}
-        fill={color}
         fontFamily="ui-monospace, monospace"
         transform={vertical ? `rotate(-90,${mid.x},${mid.y}) translate(0,${-3 / sc})` : undefined}
-        style={{ paintOrder: 'stroke', stroke: '#fff', strokeWidth: 3 / sc }}
+        style={{ fill: color, paintOrder: 'stroke', stroke: 'var(--cad-halo)', strokeWidth: 3 / sc }}
       >
         {formatSmall(L, units)}
       </text>

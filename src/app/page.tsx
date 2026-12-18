@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Copy, Download, FolderOpen, Hammer, LayoutGrid, LogOut, Plus, Trash2, Upload } from 'lucide-react';
+import { CloudUpload, Copy, Download, FolderOpen, Hammer, LayoutGrid, LogOut, Plus, Trash2, Upload } from 'lucide-react';
 import type { AnyProject, ProjectMeta } from '@/lib/model';
 import {
+  browserOnlyLibraryCount,
+  browserOnlyProjects,
   createProject,
   deleteProject,
   downloadFile,
@@ -12,12 +14,14 @@ import {
   listProjects,
   loadProject,
   logout,
+  moveBrowserProjectsToCloud,
   safeFileName,
   type Status,
 } from '@/lib/client/storage';
 import { newFloorPlan, newWoodProject, WOOD_TEMPLATES, type WoodTemplate } from '@/lib/catalog';
 import { uid } from '@/lib/id';
 import { Field, Modal, cx } from '@/components/ui';
+import { ThemeToggle } from '@/components/theme';
 
 const hrefFor = (m: { kind: string; id: string }) => (m.kind === 'wood' ? `/wood/${m.id}` : `/plan/${m.id}`);
 
@@ -31,11 +35,17 @@ export default function Dashboard() {
   const [sample, setSample] = useState(false);
   const [template, setTemplate] = useState<WoodTemplate>('blank');
   const [busy, setBusy] = useState(false);
+  const [stranded, setStranded] = useState<{ projects: ProjectMeta[]; library: number }>({ projects: [], library: 0 });
+  const [moving, setMoving] = useState<{ done: number; total: number } | null>(null);
+  const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await getStatus());
+      const s = await getStatus();
+      setStatus(s);
+      // projects saved in this browser before cloud storage was connected
+      setStranded(s.storage === 'cloud' ? { projects: browserOnlyProjects(), library: browserOnlyLibraryCount() } : { projects: [], library: 0 });
       setProjects(await listProjects());
     } catch (e) {
       setError((e as Error).message);
@@ -71,6 +81,25 @@ export default function Dashboard() {
   async function exportOne(m: ProjectMeta) {
     const { project } = await loadProject(m.id);
     downloadFile(`${safeFileName(project.name)}.reno.json`, JSON.stringify(project, null, 1));
+  }
+
+  async function moveToCloud() {
+    setMoving({ done: 0, total: stranded.projects.length });
+    setError('');
+    try {
+      const r = await moveBrowserProjectsToCloud((done, total) => setMoving({ done, total }));
+      const parts: string[] = [];
+      if (r.moved) parts.push(`Moved ${r.moved} project${r.moved === 1 ? '' : 's'} to cloud storage.`);
+      if (r.alreadyThere) parts.push(`${r.alreadyThere} ${r.alreadyThere === 1 ? 'was' : 'were'} already there.`);
+      if (r.libraryItems) parts.push(`Added ${r.libraryItems} saved material${r.libraryItems === 1 ? '' : 's'} to your library.`);
+      setNotice(parts.join(' ') || 'Everything was already in cloud storage.');
+      if (r.failed.length)
+        setError(`Not moved (still in this browser): ${r.failed.map((f) => `${f.name} (${f.error})`).join('; ')}. Try again, or export them as files.`);
+    } catch (e) {
+      setError(`Move failed: ${(e as Error).message}. Your projects are still in this browser.`);
+    }
+    setMoving(null);
+    refresh();
   }
 
   async function remove(m: ProjectMeta) {
@@ -110,6 +139,7 @@ export default function Dashboard() {
               {status.storage === 'cloud' ? 'Cloud sync on' : 'This browser only'}
             </span>
           )}
+          <ThemeToggle />
           {status?.auth === 'password' && (
             <button className="btn btn-ghost" onClick={logout} title="Sign out">
               <LogOut size={14} /> Sign out
@@ -124,6 +154,48 @@ export default function Dashboard() {
             <b>Cloud storage isn&apos;t connected.</b> Projects are saved in this browser only. To sync across devices, open your project
             in the Vercel dashboard → <b>Storage</b> → <b>Create Database</b> → <b>Blob</b> (private), connect it to this project and
             redeploy. Use <i>Export</i> to keep backups either way.
+          </div>
+        )}
+        {status?.storage === 'cloud' && (stranded.projects.length > 0 || stranded.library > 0) && (
+          <div className="rounded border border-blue-300 bg-blue-50 p-2.5 text-[13px] text-blue-950">
+            {stranded.projects.length > 0 ? (
+              <>
+                <b>
+                  {stranded.projects.length} project{stranded.projects.length === 1 ? ' is' : 's are'} saved only in this browser
+                </b>{' '}
+                from before cloud storage was connected
+                {stranded.library > 0 && <>, plus {stranded.library} saved material{stranded.library === 1 ? '' : 's'}</>}. Move them to
+                cloud storage so they show up on all your devices.
+                <div className="pt-1 text-blue-900">
+                  {stranded.projects
+                    .slice(0, 6)
+                    .map((m) => m.name)
+                    .join(', ')}
+                  {stranded.projects.length > 6 && ` and ${stranded.projects.length - 6} more`}
+                </div>
+              </>
+            ) : (
+              <>
+                <b>
+                  {stranded.library} saved material{stranded.library === 1 ? ' is' : 's are'} only in this browser
+                </b>{' '}
+                from before cloud storage was connected. Move them to your cloud library.
+              </>
+            )}
+            <div className="pt-2">
+              <button className="btn btn-primary" disabled={!!moving} onClick={moveToCloud}>
+                <CloudUpload size={14} />
+                {moving ? `Moving ${Math.min(moving.done + 1, moving.total)} of ${moving.total}…` : 'Move to cloud storage'}
+              </button>
+            </div>
+          </div>
+        )}
+        {notice && (
+          <div className="flex items-center justify-between rounded border border-emerald-300 bg-emerald-50 p-2 text-[13px] text-emerald-900">
+            {notice}
+            <button className="btn btn-ghost h-6" onClick={() => setNotice('')}>
+              Dismiss
+            </button>
           </div>
         )}
         {error && (

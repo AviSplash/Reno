@@ -1,6 +1,6 @@
 'use client';
 
-import type { Vec3, WoodPart } from '@/lib/model';
+import type { Vec3, WoodPart, WoodStock } from '@/lib/model';
 import { projectBounds } from '@/lib/wood';
 import { uid } from '@/lib/id';
 import { useWood, type Axis } from './store';
@@ -146,4 +146,98 @@ export function orientThickness(id: string, axis: Axis) {
 export function selectAllParts() {
   const s = st();
   s.select(s.project!.parts.filter((p) => !p.hidden).map((p) => p.id));
+}
+
+/* ---------------- clipboard (Ctrl/Cmd + C, X, V) ---------------- */
+
+interface WoodClip {
+  from: string; // project id the parts were copied from
+  parts: WoodPart[];
+  stock: WoodStock[];
+}
+
+const CLIP_KEY = 'reno:wood-clipboard';
+let clip: WoodClip | null = null;
+let pasteCount = 0;
+
+function readClip(): WoodClip | null {
+  try {
+    const raw = localStorage.getItem(CLIP_KEY); // shared with other tabs and projects
+    if (raw) return JSON.parse(raw) as WoodClip;
+  } catch {
+    /* private mode or bad data */
+  }
+  return clip;
+}
+
+/** Copies the selected parts (and the stock they're cut from). Returns how many. */
+export function copySel(): number {
+  const s = st();
+  const p = s.project!;
+  const parts = p.parts.filter((x) => s.sel.includes(x.id));
+  if (!parts.length) return 0;
+  const stockIds = new Set(parts.map((x) => x.stockId));
+  clip = { from: p.id, parts: JSON.parse(JSON.stringify(parts)), stock: JSON.parse(JSON.stringify(p.stock.filter((x) => stockIds.has(x.id)))) };
+  pasteCount = 0;
+  try {
+    localStorage.setItem(CLIP_KEY, JSON.stringify(clip));
+  } catch {
+    /* clipboard still works in this tab */
+  }
+  return parts.length;
+}
+
+/** Copies, then deletes the unlocked selected parts. Returns how many were cut. */
+export function cutSel(): number {
+  if (!copySel()) return 0;
+  return deleteSel();
+}
+
+/**
+ * Pastes the copied parts. In the same project each paste steps to the right of the last;
+ * in another project they go to the right of what's already there. Stock the target
+ * project lacks is added to it.
+ */
+export function pasteClipboard(): string[] {
+  const c = readClip();
+  const s = st();
+  const p = s.project!;
+  if (!c || !c.parts.length) return [];
+  const src = projectBounds(c.parts)!;
+  let off = { x: 0, y: 0, z: 0 };
+  if (c.from === p.id) {
+    pasteCount += 1;
+    off.x = Math.ceil(src.max.x - src.min.x + 2) * pasteCount;
+  } else {
+    const b = projectBounds(p.parts);
+    if (b) off = { x: Math.ceil(b.max.x + 6 - src.min.x), y: 0, z: 0 };
+  }
+  const ids: string[] = [];
+  s.mutate((d) => {
+    // match stock by id, then by identical size and kind; otherwise bring it along
+    const stockMap = new Map<string, string>();
+    for (const cs of c.stock) {
+      const same =
+        d.stock.find((x) => x.id === cs.id) ??
+        d.stock.find((x) => x.kind === cs.kind && x.thickness === cs.thickness && x.width === cs.width && x.length === cs.length && x.name === cs.name);
+      if (same) stockMap.set(cs.id, same.id);
+      else {
+        const n: WoodStock = { ...JSON.parse(JSON.stringify(cs)), id: d.stock.some((x) => x.id === cs.id) ? uid() : cs.id };
+        d.stock.push(n);
+        stockMap.set(cs.id, n.id);
+      }
+    }
+    for (const part of c.parts) {
+      const n: WoodPart = JSON.parse(JSON.stringify(part));
+      n.id = uid();
+      n.locked = false;
+      n.hidden = false;
+      n.stockId = stockMap.get(part.stockId) ?? part.stockId;
+      n.pos = { x: part.pos.x + off.x, y: part.pos.y + off.y, z: part.pos.z + off.z };
+      d.parts.push(n);
+      ids.push(n.id);
+    }
+  });
+  s.select(ids);
+  return ids;
 }

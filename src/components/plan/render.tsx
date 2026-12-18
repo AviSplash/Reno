@@ -21,7 +21,7 @@ import { FurnitureSymbol } from './symbols';
 import { roomLayoutCached } from './store';
 
 export interface Theme {
-  name: 'paper' | 'blueprint';
+  name: 'paper' | 'blueprint' | 'dark';
   bg: string;
   grid: string;
   gridMajor: string;
@@ -73,6 +73,25 @@ export const THEMES: Record<'paper' | 'blueprint', Theme> = {
     note: '#24497f',
     noteText: '#fff7d6',
   },
+};
+
+/** On-screen version of the paper theme while dark mode is on. Exports and prints stay on paper. */
+export const DARK_THEME: Theme = {
+  name: 'dark',
+  bg: '#17171a',
+  grid: '#222226',
+  gridMajor: '#2e2e34',
+  floor: '#202024',
+  wall: '#d4d4d8',
+  outline: '#e4e4e7',
+  text: '#f4f4f5',
+  subtext: '#a1a1aa',
+  dim: '#d4d4d8',
+  itemStroke: '#d4d4d8',
+  itemFill: '#27272a',
+  sel: '#60a5fa',
+  note: '#3b2f12',
+  noteText: '#fde68a',
 };
 
 export const TRIM_COLORS: Record<TrimKind, string> = {
@@ -371,7 +390,7 @@ export function OpeningShape({ o, project, theme, scale }: { o: Opening; project
               : [A, B, add(B, mul(out, t)), add(A, mul(out, t))],
           )}
           {...st}
-          fill={theme.name === 'paper' ? '#e0f2fe' : '#2b5a9a'}
+          fill={theme.name === 'paper' ? '#e0f2fe' : theme.name === 'dark' ? '#1e3a5f' : '#2b5a9a'}
         />
       )}
       {jambs}

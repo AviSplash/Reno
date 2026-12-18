@@ -79,6 +79,101 @@ const local = {
   },
 };
 
+/* ---------------- moving browser-only data to the cloud ---------------- */
+
+/** Projects saved in this browser while cloud storage wasn't connected. */
+export function browserOnlyProjects(): ProjectMeta[] {
+  try {
+    return local.list();
+  } catch {
+    return [];
+  }
+}
+
+function browserLibrary(): Library | null {
+  try {
+    const raw = localStorage.getItem(LL);
+    return raw ? { ...emptyLibrary(), ...(JSON.parse(raw) as Partial<Library>) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Number of saved materials, stock, items and links in this browser's library. */
+export function browserOnlyLibraryCount(): number {
+  const lib = browserLibrary();
+  if (!lib) return 0;
+  return (Object.keys(emptyLibrary()) as (keyof Library)[]).reduce((n, k) => n + (Array.isArray(lib[k]) ? lib[k].length : 0), 0);
+}
+
+export interface MoveResult {
+  moved: number;
+  alreadyThere: number;
+  libraryItems: number;
+  failed: { name: string; error: string }[];
+}
+
+/**
+ * Uploads every browser-only project (and the browser's saved library) to cloud storage.
+ * Each browser copy is removed only after the cloud has it. A project already in the
+ * cloud with the same or a newer save is left as it is.
+ */
+export async function moveBrowserProjectsToCloud(onProgress?: (done: number, total: number) => void): Promise<MoveResult> {
+  const s = await getStatus(true);
+  if (s.storage !== 'cloud') throw new Error('Cloud storage is not connected yet.');
+  const res: MoveResult = { moved: 0, alreadyThere: 0, libraryItems: 0, failed: [] };
+  const inCloud = new Map((await api<{ projects: ProjectMeta[] }>('/api/projects')).projects.map((m) => [m.id, m.updatedAt]));
+  const metas = local.list();
+  for (let i = 0; i < metas.length; i++) {
+    const m = metas[i];
+    onProgress?.(i, metas.length);
+    try {
+      const saved = local.load(m.id)?.project ?? null;
+      const unsaved = readBackup(m.id);
+      // use whichever copy is newer: the saved one or an unsaved-change backup
+      const project = saved && unsaved ? (unsaved.updatedAt > saved.updatedAt ? unsaved : saved) : (saved ?? unsaved);
+      if (project) {
+        const cloudAt = inCloud.get(project.id);
+        if (cloudAt && cloudAt >= project.updatedAt) res.alreadyThere++;
+        else {
+          await api('/api/projects', { method: 'POST', body: JSON.stringify({ project }) });
+          res.moved++;
+        }
+      }
+      local.remove(m.id);
+      clearBackup(m.id);
+    } catch (e) {
+      if (e instanceof AuthError) throw e;
+      res.failed.push({ name: m.name, error: (e as Error).message });
+    }
+  }
+  onProgress?.(metas.length, metas.length);
+
+  const lib = browserLibrary();
+  if (lib) {
+    try {
+      const cloud = (await api<{ library: Library }>('/api/library')).library;
+      const merged = { ...emptyLibrary(), ...cloud } as Library;
+      for (const k of Object.keys(emptyLibrary()) as (keyof Library)[]) {
+        const list = [...((merged[k] as unknown[]) ?? [])];
+        const seen = new Set(list.map((x) => JSON.stringify(x)));
+        for (const x of (lib[k] as unknown[]) ?? []) {
+          if (seen.has(JSON.stringify(x))) continue;
+          list.push(x);
+          res.libraryItems++;
+        }
+        (merged[k] as unknown[]) = list;
+      }
+      if (res.libraryItems) await api('/api/library', { method: 'PUT', body: JSON.stringify({ library: merged }) });
+      localStorage.removeItem(LL);
+    } catch (e) {
+      if (e instanceof AuthError) throw e;
+      res.failed.push({ name: 'My library (saved materials)', error: (e as Error).message });
+    }
+  }
+  return res;
+}
+
 /* ---------------- public API ---------------- */
 
 export async function listProjects(): Promise<ProjectMeta[]> {

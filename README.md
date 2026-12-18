@@ -10,6 +10,7 @@ A home renovation and DIY planner that runs in your browser. Each person runs th
 - **Links and shopping.** Attach YouTube videos, guides and store pages to any room, item or material. One-click searches for Home Depot, Lowe's and Amazon. The shopping list totals everything with tax, and exports to CSV or prints.
 - **Woodworking and DIY designer.** A 2D/3D CAD for builds such as shelves, benches and garden beds. Top, front and side views plus a 3D view. The cut list and the board and sheet cutting diagrams account for the saw kerf.
 - **Imperial or metric**, switchable at any time.
+- **Light and dark mode.** The sun/moon button in the top bar switches it. Each browser remembers its own choice, and until you pick one it follows your system setting.
 - **Export** to PNG, SVG, print, or a project file for backup.
 
 ## Get your own copy
@@ -36,7 +37,9 @@ If the store wasn't created, or you skipped it:
 2. Choose **Private** access and connect the store to the project.
 3. Redeploy (**Deployments**, then **⋯**, then **Redeploy**).
 
-Without a store, Reno still works, but projects are saved only in the browser you are using. A banner on the home page tells you which mode you are in.
+Without a store, Reno still works, but projects are saved only in the browser you are using. A badge at the top of the home page says **Cloud sync on** or **This browser only**.
+
+If you made projects before connecting storage, the home page offers **Move to cloud storage**, which uploads them. Browser-only projects belong to the exact web address you used, so open the same address you made them on. Each deployment has its own `reno-xxxxxxxxx-….vercel.app` link that keeps the settings it was built with. Use your project's main address (Vercel shows it under **Domains**).
 
 ### Changing the password
 
@@ -76,7 +79,8 @@ From the home page, create a **floor plan** (blank or the sample house), a **woo
 - Drag parts in any view and pull the blue handles to resize. Click a part in 3D to select it.
 - The panel on the right sets exact sizes, position, which way the thickness runs, tilt and repeats (slats, shelves, legs).
 - **Cut list** shows every part, plus diagrams of how to cut each board and sheet. **Shopping list** counts what to buy.
-- Shortcuts: **arrows** nudge, **L** lock, **B** add a board, **Ctrl+D** duplicate, **Delete**, **0** fit, **?** help.
+- **Ctrl+C / Ctrl+V** (**Cmd+C / Cmd+V** on a Mac) copy and paste parts, in any view including 3D. Paste works between projects too, and brings along any lumber or sheet goods the other project doesn't have. **Ctrl+X** cuts.
+- Other shortcuts: **arrows** nudge, **L** lock, **B** add a board, **Ctrl+D** duplicate, **Delete**, **0** fit, **?** help.
 
 ### Backups
 

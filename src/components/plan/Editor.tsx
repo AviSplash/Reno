@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeToggle } from '@/components/theme';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -272,6 +273,7 @@ function EditorShell({ backup, clearBackupOffer }: { backup: AnyProject | null; 
           <button className="btn btn-ghost px-1.5" onClick={() => set({ modal: 'export' })} title="Export / print">
             <Download size={14} />
           </button>
+          <ThemeToggle />
           <button className="btn btn-ghost px-1.5" onClick={() => set({ modal: 'help' })} title="Shortcuts (?)">
             <CircleHelp size={14} />
           </button>
@@ -316,7 +318,7 @@ function EditorShell({ backup, clearBackupOffer }: { backup: AnyProject | null; 
             return (
               <button
                 key={t.id}
-                className={cx('flex h-9 w-9 flex-col items-center justify-center rounded text-zinc-700 hover:bg-zinc-200', tool === t.id && 'bg-blue-600 text-white hover:bg-blue-600')}
+                className={cx('flex h-9 w-9 flex-col items-center justify-center rounded text-zinc-700 hover:bg-zinc-200', tool === t.id && 'bg-blue-600 text-[#fff] hover:bg-blue-600')}
                 onClick={() => usePlan.getState().setTool(t.id)}
                 title={`${t.label} (${t.key})`}
               >
