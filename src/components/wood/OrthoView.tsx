@@ -5,13 +5,21 @@ import type { Units, Vec, Vec3, WoodPart, WoodProject } from '@/lib/model';
 import { convexHull, polygonPath } from '@/lib/geometry';
 import { formatSmall, niceGridStep } from '@/lib/units';
 import { partBounds, partCorners, projectBounds } from '@/lib/wood';
+import { axisQuat, rotateParts } from '@/lib/woodRotate';
 import { cx } from '@/components/ui';
-import { isRot0, project2, useWood, VIEW_AXES, type Axis, type OrthoView } from './store';
+import { isRot0, project2, useWood, VIEW_AXES, viewNormal, type Axis, type OrthoView } from './store';
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
   | { kind: 'move'; su: number; sv: number; orig: Map<string, Vec3>; moved: boolean; selectOnly?: string }
-  | { kind: 'resize'; id: string; axis: Axis; side: 'min' | 'max'; orig: WoodPart; moved: boolean };
+  | { kind: 'resize'; id: string; axis: Axis; side: 'min' | 'max'; orig: WoodPart; moved: boolean }
+  | { kind: 'rotate'; orig: WoodPart[]; pivot: Vec3; c: Vec; a0: number; moved: boolean };
+
+/** Shown while turning parts with the round handle: pivot, pointer and the angle so far. */
+type RotGuide = { c: Vec; p: Vec; deg: number };
+
+/** Ctrl (Cmd on a Mac) or Shift adds to / removes from the selection. */
+export const isAdditive = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => e.shiftKey || e.ctrlKey || e.metaKey;
 
 const roundTo = (v: number, s: number) => Math.round(v / s) * s;
 
@@ -62,19 +70,22 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [guide, setGuide] = useState<{ u?: number; v?: number }>({});
+  const [rotGuide, setRotGuide] = useState<RotGuide | null>(null);
   const units: Units = p.settings.units;
   const a = VIEW_AXES[view];
 
   useEffect(() => {
     const el = ref.current!;
     let first = true; // fit when this pane first gets its size (new layout, first load)
+    let refit = useWood.getState().refitOnResize;
     const ro = new ResizeObserver(() => {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const s = useWood.getState();
       s.set({ sizes: { ...s.sizes, [view]: { w: r.width, h: r.height } } });
-      if (first) fitOrtho(view);
+      if (first || s.refitOnResize !== refit) fitOrtho(view); // e.g. the 5th view was turned on or off
       first = false;
+      refit = s.refitOnResize;
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -155,6 +166,15 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
     const t = (e.target as Element).closest('[data-handle],[data-id]') as SVGElement | null;
     const local = toLocal(e);
     const handle = t?.getAttribute('data-handle');
+    if (handle === 'rot') {
+      const parts = s.project!.parts.filter((q) => s.sel.includes(q.id) && !q.hidden);
+      if (!parts.length || parts.some((q) => q.locked)) return;
+      const bb = projectBounds(parts)!;
+      const pivot = { x: (bb.min.x + bb.max.x) / 2, y: (bb.min.y + bb.max.y) / 2, z: (bb.min.z + bb.max.z) / 2 };
+      const c = project2(view, pivot);
+      drag.current = { kind: 'rotate', orig: JSON.parse(JSON.stringify(parts)), pivot, c, a0: Math.atan2(-(local.y - c.y), local.x - c.x), moved: false };
+      return;
+    }
     if (handle) {
       const id = t!.getAttribute('data-id')!;
       const part = s.project!.parts.find((q) => q.id === id)!;
@@ -166,8 +186,9 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
       return;
     }
     const id = t?.getAttribute('data-id');
+    const additive = isAdditive(e);
     if (id) {
-      if (e.shiftKey) {
+      if (additive) {
         s.select(id, true);
         return;
       }
@@ -189,7 +210,7 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
       };
       return;
     }
-    s.select(null);
+    if (!additive) s.select(null); // Ctrl/Shift+click on empty space keeps the selection
     drag.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: vv.x, vy: vv.y };
   }
 
@@ -203,6 +224,32 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
       return;
     }
     const local = toLocal(e);
+    if (d.kind === 'rotate') {
+      // screen angle measured counter-clockwise (screen y points down)
+      const ang = Math.atan2(-(local.y - d.c.y), local.x - d.c.x);
+      let deg = ((ang - d.a0) * 180) / Math.PI;
+      deg = ((deg + 540) % 360) - 180;
+      const step = e.altKey || !s.project!.settings.snap ? 1 : 15;
+      deg = Math.round(deg / step) * step;
+      if (deg === -180) deg = 180;
+      if (!d.moved && deg === 0) return;
+      if (!d.moved) {
+        s.checkpoint();
+        d.moved = true;
+      }
+      // counter-clockwise on screen = right-hand turn about the axis pointing at the viewer
+      const next = rotateParts(d.orig, axisQuat(viewNormal(view), deg), d.pivot);
+      s.mutate((dr) => {
+        for (const q of dr.parts) {
+          const n = next.get(q.id);
+          if (!n) continue;
+          q.pos = n.pos;
+          q.rot = n.rot;
+        }
+      }, false);
+      setRotGuide({ c: d.c, p: local, deg });
+      return;
+    }
     if (d.kind === 'move') {
       const du = local.x / a.su - d.su;
       const dv = local.y / a.sv - d.sv;
@@ -257,6 +304,7 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
     const d = drag.current;
     drag.current = null;
     setGuide({});
+    setRotGuide(null);
     if (d?.kind === 'move' && !d.moved && d.selectOnly) useWood.getState().select(d.selectOnly);
   }
 
@@ -306,13 +354,14 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
       <g pointerEvents="none">
         <path d={minor} style={{ stroke: 'var(--cad-grid)' }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         <path d={maj} style={{ stroke: 'var(--cad-grid-major)' }} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        {view !== 'top' && <line x1={x0} x2={x1} y1={0} y2={0} style={{ stroke: 'var(--cad-ground)' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+        {a.v === 'z' && <line x1={x0} x2={x1} y1={0} y2={0} style={{ stroke: 'var(--cad-ground)' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
       </g>
     );
-  }, [sc, units, v.x, v.y, size.w, size.h, view]);
+  }, [sc, units, v.x, v.y, size.w, size.h, a.v]);
 
   const b = projectBounds(p.parts);
   const one = sel.length === 1 ? p.parts.find((q) => q.id === sel[0]) : undefined;
+  const selShown = p.parts.filter((q) => sel.includes(q.id) && !q.hidden);
 
   return (
     <div ref={ref} className={cx('relative h-full w-full overflow-hidden bg-white', active && 'ring-2 ring-blue-500 ring-inset')}>
@@ -386,8 +435,10 @@ export function OrthoViewPane({ view, compact }: { view: OrthoView; compact?: bo
           )}
           {/* selected part: size + handles */}
           {one && !one.hidden && (
-            <SelectedOverlay view={view} part={one} sc={sc} units={units} showHandles={!one.locked && isRot0(one)} />
+            <SelectedOverlay view={view} part={one} sc={sc} units={units} showHandles={!one.locked && isRot0(one) && !rotGuide} />
           )}
+          {selShown.length > 0 && <SelectionFrame view={view} parts={selShown} sc={sc} canRotate={!rotGuide && selShown.every((q) => !q.locked)} />}
+          {rotGuide && <RotateGuide g={rotGuide} sc={sc} />}
           {guide.u !== undefined && (
             <line x1={a.su * guide.u} x2={a.su * guide.u} y1={-v.y / sc} y2={(size.h - v.y) / sc} stroke="#db2777" strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
           )}
@@ -441,6 +492,76 @@ function SelectedOverlay({ view, part, sc, units, showHandles }: { view: OrthoVi
             <title>Drag to change the {(h.h[0] === 'u' ? a.u : a.v) === 'z' ? 'height' : (h.h[0] === 'u' ? a.u : a.v) === 'x' ? 'width' : 'depth'}</title>
           </rect>
         ))}
+    </g>
+  );
+}
+
+/** Box around a multi-selection, and the round handle that turns the selection in this view. */
+function SelectionFrame({ view, parts, sc, canRotate }: { view: OrthoView; parts: WoodPart[]; sc: number; canRotate: boolean }) {
+  const pts = parts.flatMap((q) => outline(view, q));
+  const xs = pts.map((t) => t.x);
+  const ys = pts.map((t) => t.y);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const y0 = Math.min(...ys);
+  const y1 = Math.max(...ys);
+  const pad = parts.length > 1 ? 4 / sc : 0;
+  const off = 18 / sc; // handle sits off the top-right corner, clear of the size labels
+  const hx = x1 + pad + off;
+  const hy = y0 - pad - off;
+  return (
+    <g>
+      {parts.length > 1 && (
+        <rect
+          x={x0 - pad}
+          y={y0 - pad}
+          width={x1 - x0 + 2 * pad}
+          height={y1 - y0 + 2 * pad}
+          fill="none"
+          stroke="#2563eb"
+          strokeDasharray="4 3"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+          pointerEvents="none"
+        />
+      )}
+      {canRotate && (
+        <>
+          <line x1={x1 + pad} y1={y0 - pad} x2={hx} y2={hy} stroke="#2563eb" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+          <circle data-handle="rot" cx={hx} cy={hy} r={6 / sc} fill="#fff" stroke="#2563eb" strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: 'grab' }}>
+            <title>Drag to rotate in this view (15° steps; hold Alt for 1°)</title>
+          </circle>
+          <path
+            d={`M${hx - 2.6 / sc},${hy - 1.2 / sc} A${2.8 / sc},${2.8 / sc} 0 1 1 ${hx + 0.4 / sc},${hy + 2.8 / sc}`}
+            fill="none"
+            stroke="#2563eb"
+            strokeWidth={1.2}
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+          />
+        </>
+      )}
+    </g>
+  );
+}
+
+function RotateGuide({ g, sc }: { g: RotGuide; sc: number }) {
+  const st = { stroke: '#db2777', strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const };
+  return (
+    <g pointerEvents="none">
+      <circle cx={g.c.x} cy={g.c.y} r={3 / sc} fill="#db2777" />
+      <line x1={g.c.x} y1={g.c.y} x2={g.p.x} y2={g.p.y} {...st} strokeDasharray="4 3" />
+      <circle cx={g.p.x} cy={g.p.y} r={6 / sc} fill="#fff" {...st} strokeWidth={1.5} />
+      <text
+        x={g.p.x + 10 / sc}
+        y={g.p.y - 10 / sc}
+        fontSize={12 / sc}
+        fontFamily="ui-monospace, monospace"
+        style={{ fill: '#db2777', paintOrder: 'stroke', stroke: 'var(--cad-halo)', strokeWidth: 3 / sc }}
+      >
+        {g.deg > 0 ? '+' : ''}
+        {g.deg}°
+      </text>
     </g>
   );
 }

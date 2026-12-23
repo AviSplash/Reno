@@ -11,7 +11,7 @@ import { uid } from '@/lib/id';
 import { Check, ColorInput, Empty, Field, LengthInput, NumberInput, Section, Select, TextArea, TextInput, cx } from '@/components/ui';
 import { LinkList } from '@/components/links';
 import { addPart, arrayPart, deleteSel, duplicateSel, mirrorCopy, orientThickness, toggleLockSel } from './actions';
-import { partColor } from './OrthoView';
+import { isAdditive, partColor } from './OrthoView';
 import { useWood, type Axis } from './store';
 
 const AXIS_NAME: Record<Axis, string> = { x: 'width (X)', y: 'depth (Y)', z: 'height (Z)' };
@@ -24,7 +24,7 @@ export function PartPanel() {
   if (sel.length === 0)
     return (
       <div className="p-3 text-[12px] text-zinc-500">
-        Click a part in any view to select it. Shift+click to select several.
+        Click a part in any view to select it. Ctrl+click (Cmd+click on a Mac) or Shift+click to select several.
         <AddButtons />
       </div>
     );
@@ -74,7 +74,9 @@ function MultiPanel() {
         <p className="font-mono text-zinc-600">
           {formatSmall(b.max.x - b.min.x, units)} W × {formatSmall(b.max.y - b.min.y, units)} D × {formatSmall(b.max.z - b.min.z, units)} H
         </p>
-        <p className="text-zinc-500">Drag any of them in a 2D view to move the group. Arrow keys nudge in the active view.</p>
+        <p className="text-zinc-500">
+          Drag any of them in a 2D view to move the group. Drag the round handle in a 2D view, or a ring in 3D, to rotate them together. Arrow keys nudge in the active view.
+        </p>
       </div>
     </div>
   );
@@ -181,6 +183,7 @@ function OnePart({ part }: { part: WoodPart }) {
             </Field>
           ))}
         </div>
+        <p className="text-[11px] text-zinc-500">Or rotate with the mouse: drag the round handle in a 2D view, or a ring in 3D.</p>
         <p className="text-[11px] text-zinc-500">
           Cut size: <span className="font-mono">{formatSmall(t, units)} × {formatSmall(w, units)} × {formatSmall(l, units)}</span> · {boardFeet(t, w, l).toFixed(2)} bd ft
         </p>
@@ -258,7 +261,7 @@ export function PartsList() {
           {p.parts.map((q) => {
             const [t, w, l] = partDims(q);
             return (
-              <tr key={q.id} className={cx('cursor-pointer hover:bg-zinc-50', sel.includes(q.id) && 'bg-blue-50')} onClick={(e) => select(q.id, e.shiftKey)}>
+              <tr key={q.id} className={cx('cursor-pointer hover:bg-zinc-50', sel.includes(q.id) && 'bg-blue-50')} onClick={(e) => select(q.id, isAdditive(e))}>
                 <td className={cx(q.hidden && 'text-zinc-400 line-through')}>
                   <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-zinc-300 align-middle" style={{ background: partColor(p, q) }} />
                   {q.name}

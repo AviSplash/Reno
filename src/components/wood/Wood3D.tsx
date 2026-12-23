@@ -4,11 +4,13 @@ import { useDark } from '@/components/theme';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { WoodProject } from '@/lib/model';
-import { partCenter, projectBounds } from '@/lib/wood';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import type { Vec3, WoodPart, WoodProject } from '@/lib/model';
+import { partCenter, projectBounds, type AABB3 } from '@/lib/wood';
+import { rotateParts } from '@/lib/woodRotate';
 import { cx } from '@/components/ui';
-import { partColor } from './OrthoView';
-import { useWood } from './store';
+import { isAdditive, partColor } from './OrthoView';
+import { useWood, VIEW_NAMES, type View3D } from './store';
 
 interface Ctx {
   renderer: THREE.WebGLRenderer;
@@ -17,16 +19,37 @@ interface Ctx {
   controls: OrbitControls;
   group: THREE.Group;
   grid: THREE.GridHelper;
+  /** rotate rings around the selection */
+  gizmo: TransformControls;
+  /** what the rings turn; it sits at the middle of the selection and starts each turn unrotated */
+  pivot: THREE.Object3D;
+  /** the selection as it was when the current turn began */
+  turning: { orig: WoodPart[]; pivot: Vec3; moved: boolean } | null;
   render: () => void;
 }
 
+/** Where each 3D view's camera starts from, looking at the middle of the project. */
+const CAMERA_DIR: Record<View3D, [number, number, number]> = {
+  '3d': [0.55, -0.75, 0.45], // front right, above
+  '3d-back': [-0.55, 0.75, 0.45], // back left, above: shows the other side
+};
+
+const mid = (b: AABB3): Vec3 => ({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 });
+
+/** Selected parts the rings may turn: all visible, none locked. */
+function turnable(p: WoodProject, sel: string[]): WoodPart[] {
+  const parts = p.parts.filter((q) => sel.includes(q.id) && !q.hidden);
+  return parts.some((q) => q.locked) ? [] : parts;
+}
+
 /** 3D preview. World axes: x right, y back, z up (inches). */
-export function Wood3D() {
+export function Wood3D({ id = '3d', labelInset }: { id?: View3D; /** leave room top-right for a menu */ labelInset?: boolean }) {
   const p = useWood((s) => s.project)!;
   const sel = useWood((s) => s.sel);
   const explode = useWood((s) => s.explode);
   const fitToken = useWood((s) => s.fitToken);
-  const active = useWood((s) => s.activeView === '3d');
+  const active = useWood((s) => s.activeView === id);
+  const canTurn = turnable(p, sel).length > 0;
   const dark = useDark();
   const host = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -68,7 +91,69 @@ export function Wood3D() {
     controls.screenSpacePanning = true;
     const render = () => renderer.render(scene, camera);
     controls.addEventListener('change', render);
-    ctx.current = { renderer, scene, camera, controls, group, grid, render };
+
+    // rotate rings: X / Y / Z, the outer ring turns about the line of sight
+    const gizmo = new TransformControls(camera, renderer.domElement);
+    gizmo.setMode('rotate');
+    gizmo.setSpace('world');
+    gizmo.setSize(0.8);
+    const pivot = new THREE.Object3D();
+    scene.add(pivot);
+    scene.add(gizmo.getHelper());
+    const c: Ctx = { renderer, scene, camera, controls, group, grid, gizmo, pivot, turning: null, render };
+    ctx.current = c;
+    let alt = false;
+    const applySnap = () => {
+      const snap = useWood.getState().project?.settings.snap ?? true;
+      gizmo.setRotationSnap(THREE.MathUtils.degToRad(snap && !alt ? 15 : 1));
+    };
+    applySnap();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey === alt) return;
+      alt = e.altKey;
+      applySnap();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    const unsubSnap = useWood.subscribe((s, prev) => {
+      if (s.project?.settings.snap !== prev.project?.settings.snap) applySnap();
+    });
+    let gizmoClick = false; // a press on the rings is not a click on the part behind them
+    gizmo.addEventListener('change', render);
+    gizmo.addEventListener('dragging-changed', (e) => {
+      controls.enabled = !e.value;
+      if (e.value) return;
+      // turn finished: put the rings back on the selection, unrotated, ready for the next turn
+      c.turning = null;
+      const s = useWood.getState();
+      if (s.project) syncGizmo(c, s.project, s.sel, s.explode);
+      render();
+    });
+    gizmo.addEventListener('mouseDown', () => {
+      gizmoClick = true;
+      const s = useWood.getState();
+      const parts = turnable(s.project!, s.sel);
+      c.turning = parts.length ? { orig: JSON.parse(JSON.stringify(parts)), pivot: mid(projectBounds(parts)!), moved: false } : null;
+    });
+    gizmo.addEventListener('objectChange', () => {
+      const t = c.turning;
+      if (!t) return;
+      const s = useWood.getState();
+      if (!t.moved) {
+        if (pivot.quaternion.angleTo(new THREE.Quaternion()) < 1e-9) return;
+        s.checkpoint();
+        t.moved = true;
+      }
+      const next = rotateParts(t.orig, pivot.quaternion, t.pivot);
+      s.mutate((d) => {
+        for (const q of d.parts) {
+          const n = next.get(q.id);
+          if (!n) continue;
+          q.pos = n.pos;
+          q.rot = n.rot;
+        }
+      }, false);
+    });
 
     let userMoved = false;
     controls.addEventListener('start', () => (userMoved = true));
@@ -79,7 +164,7 @@ export function Wood3D() {
       camera.aspect = r.width / r.height;
       camera.updateProjectionMatrix();
       // keep the model framed until the user takes over the camera
-      if (!userMoved && useWood.getState().project) fitCamera(ctx.current!, useWood.getState().project!);
+      if (!userMoved && useWood.getState().project) fitCamera(c, useWood.getState().project!, id);
       render();
     });
     ro.observe(el);
@@ -88,19 +173,23 @@ export function Wood3D() {
     let down: { x: number; y: number } | null = null;
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
-      if (useWood.getState().activeView !== '3d') useWood.getState().set({ activeView: '3d' });
+      if (useWood.getState().activeView !== id) useWood.getState().set({ activeView: id });
     };
     const onUp = (e: PointerEvent) => {
+      if (gizmoClick) {
+        gizmoClick = false;
+        return;
+      }
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || e.button !== 0) return;
       const r = renderer.domElement.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       const ray = new THREE.Raycaster();
       ray.setFromCamera(ndc, camera);
       const hits = ray.intersectObjects(group.children.filter((c) => c.userData.partId), false);
-      const id = hits[0]?.object.userData.partId as string | undefined;
+      const hit = hits[0]?.object.userData.partId as string | undefined;
       const s = useWood.getState();
-      if (id) s.select(id, e.shiftKey);
-      else if (!e.shiftKey) s.select(null);
+      if (hit) s.select(hit, isAdditive(e)); // Ctrl / Cmd / Shift + click: add or remove
+      else if (!isAdditive(e)) s.select(null);
     };
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
@@ -109,30 +198,36 @@ export function Wood3D() {
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+      unsubSnap();
+      gizmo.detach();
+      gizmo.dispose();
       controls.dispose();
       clearGroup(group);
       renderer.dispose();
       renderer.domElement.remove();
       ctx.current = null;
     };
-  }, []);
+  }, [id]);
 
   // rebuild meshes when the project, selection, explode amount or light/dark mode changes
   useEffect(() => {
     const c = ctx.current;
     if (!c) return;
     buildMeshes(c, p, sel, explode);
+    if (!c.turning) syncGizmo(c, p, sel, explode); // mid-turn the rings stay where the turn began
     if (!fitted.current) {
-      fitCamera(c, p);
+      fitCamera(c, p, id);
       fitted.current = true;
     }
     c.render();
-  }, [p, sel, explode, dark]);
+  }, [p, sel, explode, dark, id]);
 
   useEffect(() => {
     const c = ctx.current;
     if (c && fitToken) {
-      fitCamera(c, p);
+      fitCamera(c, p, id);
       c.render();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,7 +235,14 @@ export function Wood3D() {
 
   return (
     <div className={cx('relative h-full w-full overflow-hidden', active && 'ring-2 ring-blue-500 ring-inset')}>
-      <div className="pointer-events-none absolute top-1 left-1.5 z-10 rounded bg-white/80 px-1 text-[11px] font-semibold text-zinc-600">3D (drag to orbit, right-drag to pan)</div>
+      <div
+        className={cx(
+          'pointer-events-none absolute top-1 left-1.5 z-10 truncate rounded bg-white/80 px-1 text-[11px] font-semibold text-zinc-600',
+          labelInset ? 'max-w-[calc(100%-10rem)]' : 'max-w-[calc(100%-0.75rem)]',
+        )}
+      >
+        {VIEW_NAMES[id]} (drag to orbit, right-drag to pan{canTurn ? ', drag a ring to rotate' : ''})
+      </div>
       <div className="absolute right-1.5 bottom-1.5 z-10 flex items-center gap-1 rounded bg-white/90 px-1.5 py-0.5 text-[11px] text-zinc-600 shadow-sm">
         <label className="flex items-center gap-1" title="Pull the parts apart to see how they go together">
           Explode
@@ -159,7 +261,7 @@ export function Wood3D() {
           onClick={() => {
             const c = ctx.current;
             if (c) {
-              fitCamera(c, useWood.getState().project!);
+              fitCamera(c, useWood.getState().project!, id);
               c.render();
             }
           }}
@@ -175,7 +277,7 @@ export function Wood3D() {
             c.render();
             const a = document.createElement('a');
             a.href = c.renderer.domElement.toDataURL('image/png');
-            a.download = `${useWood.getState().project!.name || 'project'}-3d.png`;
+            a.download = `${useWood.getState().project!.name || 'project'}-${id}.png`;
             a.click();
           }}
         >
@@ -244,13 +346,33 @@ function buildMeshes(c: Ctx, p: WoodProject, sel: string[], explode: number) {
   c.renderer.setClearColor(pal.bg);
 }
 
+/** Puts the rings on the middle of the selection, or hides them if nothing there can turn. */
+function syncGizmo(c: Ctx, p: WoodProject, sel: string[], explode: number) {
+  const parts = turnable(p, sel);
+  if (!parts.length) {
+    c.gizmo.detach();
+    return;
+  }
+  const at = mid(projectBounds(parts)!);
+  const all = projectBounds(p.parts);
+  if (explode > 0 && all) {
+    // follow the parts as they are drawn, pulled apart
+    const o = mid(all);
+    for (const k of ['x', 'y', 'z'] as const) at[k] += (at[k] - o[k]) * explode * 0.8;
+  }
+  c.pivot.position.set(at.x, at.y, at.z);
+  c.pivot.quaternion.identity();
+  c.pivot.updateMatrixWorld();
+  if (c.gizmo.object !== c.pivot) c.gizmo.attach(c.pivot);
+}
+
 function scenePalette() {
   return document.documentElement.classList.contains('dark')
     ? { bg: 0x1b1b1f, grid: 0x45454d, gridMinor: 0x2c2c32 }
     : { bg: 0xf4f4f5, grid: 0xc4c4cc, gridMinor: 0xe0e0e6 };
 }
 
-function fitCamera(c: Ctx, p: WoodProject) {
+function fitCamera(c: Ctx, p: WoodProject, view: View3D) {
   const b = projectBounds(p.parts);
   const min = b ? new THREE.Vector3(b.min.x, b.min.y, b.min.z) : new THREE.Vector3(0, 0, 0);
   const max = b ? new THREE.Vector3(b.max.x, b.max.y, b.max.z) : new THREE.Vector3(24, 24, 24);
@@ -259,7 +381,7 @@ function fitCamera(c: Ctx, p: WoodProject) {
   const vHalf = (c.camera.fov * Math.PI) / 360;
   const hHalf = Math.atan(Math.tan(vHalf) * c.camera.aspect);
   const dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 1.08;
-  const dir = new THREE.Vector3(0.55, -0.75, 0.45).normalize();
+  const dir = new THREE.Vector3(...CAMERA_DIR[view]).normalize();
   c.camera.position.copy(center.clone().add(dir.multiplyScalar(dist)));
   c.camera.near = Math.max(0.1, dist / 100);
   c.camera.far = dist * 20;

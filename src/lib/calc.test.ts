@@ -7,7 +7,9 @@ import type { FlooringMaterial, Vec } from './model';
 import { pack1D, pack2D } from './packing';
 import { roomTrimSegments, trimTotal } from './finishes';
 import { planEstimate } from './estimate';
-import { cutList, partBounds, stockPlans } from './wood';
+import { cutList, partBounds, partCorners, stockPlans } from './wood';
+import { axisQuat, rotateParts } from './woodRotate';
+import { Vector3 } from 'three';
 import { detectKind, normalizeUrl, youtubeId } from './links';
 
 const rect = (w: number, h: number): Vec[] => [
@@ -291,6 +293,25 @@ describe('woodworking', () => {
     const b = partBounds(leg);
     expect(b.max.x - b.min.x).toBeCloseTo(leg.size.y, 6);
     expect(b.max.y - b.min.y).toBeCloseTo(leg.size.x, 6);
+  });
+  it('rotating about a world axis moves every corner the same way', () => {
+    const part = { ...newWoodProject('W', 'workbench').parts[0], pos: { x: 3, y: -2, z: 5 }, size: { x: 30, y: 3.5, z: 1.5 }, rot: { x: 20, y: -35, z: 70 } };
+    const pivot = { x: 10, y: 4, z: -1 };
+    for (const [axis, deg] of [[{ x: 0, y: 0, z: 1 }, 90], [{ x: 0, y: 1, z: 0 }, -45], [{ x: 1, y: 2, z: -0.5 }, 133]] as const) {
+      const q = axisQuat(axis, deg);
+      const next = { ...part, ...rotateParts([part], q, pivot).get(part.id)! };
+      const want = partCorners(part).map((c) => new Vector3(c.x - pivot.x, c.y - pivot.y, c.z - pivot.z).applyQuaternion(q).add(new Vector3(pivot.x, pivot.y, pivot.z)));
+      const got = partCorners(next);
+      // same box (angles are kept to 1/10000°), though the corner order can differ once they are re-expressed
+      for (const w of want) expect(got.some((g) => Math.hypot(g.x - w.x, g.y - w.y, g.z - w.z) < 1e-3)).toBe(true);
+    }
+  });
+  it('turning a flat part in the top view only changes its Z tilt', () => {
+    const part = { ...newWoodProject('W', 'workbench').parts[0], pos: { x: 0, y: 0, z: 0 }, size: { x: 24, y: 4, z: 1 }, rot: { x: 0, y: 0, z: 0 } };
+    const r = rotateParts([part], axisQuat({ x: 0, y: 0, z: 1 }, 30), { x: 12, y: 2, z: 0.5 }).get(part.id)!;
+    expect(r.rot).toEqual({ x: 0, y: 0, z: 30 });
+    expect(r.pos.x).toBeCloseTo(0, 9);
+    expect(r.pos.y).toBeCloseTo(0, 9);
   });
   it('workbench 2x4s fit 8 ft boards', () => {
     const p = newWoodProject('W', 'workbench');

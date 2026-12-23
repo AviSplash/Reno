@@ -2,11 +2,12 @@
 
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
-import type { Vec3, WoodPart, WoodProject } from '@/lib/model';
+import type { Vec3, WoodPart, WoodProject, WoodViewId } from '@/lib/model';
 import type { SaveState } from '@/components/useAutosave';
 
-export type OrthoView = 'top' | 'front' | 'side';
-export type ViewId = OrthoView | '3d';
+export type ViewId = WoodViewId;
+export type OrthoView = Exclude<ViewId, '3d' | '3d-back'>;
+export type View3D = Extract<ViewId, '3d' | '3d-back'>;
 export type WoodTab = 'part' | 'parts' | 'stock' | 'project';
 
 export interface View2D {
@@ -30,6 +31,8 @@ interface WoodStore {
   activeView: ViewId;
   explode: number;
   fitToken: number;
+  /** bumped when the layout changes: flat views refit once they have their new size */
+  refitOnResize: number;
   modal: null | 'cutlist' | 'shopping' | 'help' | 'addpart';
 
   load(p: WoodProject, etag: string | null): void;
@@ -42,6 +45,7 @@ interface WoodStore {
 }
 
 const LIMIT = 150;
+const ORTHO_VIEWS: OrthoView[] = ['top', 'front', 'side', 'back', 'left', 'bottom'];
 
 export const useWood = create<WoodStore>((set, get) => ({
   project: null,
@@ -53,15 +57,12 @@ export const useWood = create<WoodStore>((set, get) => ({
   saveState: 'idle',
   saveError: '',
   tab: 'project',
-  views: {
-    top: { x: 40, y: 40, scale: 4 },
-    front: { x: 40, y: 40, scale: 4 },
-    side: { x: 40, y: 40, scale: 4 },
-  },
-  sizes: { top: { w: 400, h: 300 }, front: { w: 400, h: 300 }, side: { w: 400, h: 300 } },
+  views: Object.fromEntries(ORTHO_VIEWS.map((v) => [v, { x: 40, y: 40, scale: 4 }])) as Record<OrthoView, View2D>,
+  sizes: Object.fromEntries(ORTHO_VIEWS.map((v) => [v, { w: 400, h: 300 }])) as Record<OrthoView, { w: number; h: number }>,
   activeView: '3d',
   explode: 0,
   fitToken: 0,
+  refitOnResize: 0,
   modal: null,
 
   load(p, etag) {
@@ -119,12 +120,42 @@ export const useWood = create<WoodStore>((set, get) => ({
 
 export type Axis = 'x' | 'y' | 'z';
 
-/** Screen axes for each orthographic view: u = right, v = down (sign maps world → screen). */
+/**
+ * Screen axes for each orthographic view: u = right, v = down (sign maps world → screen).
+ * The viewer sits on the `depthSign` side of the `depth` axis, looking back at the project.
+ */
 export const VIEW_AXES: Record<OrthoView, { u: Axis; v: Axis; su: 1 | -1; sv: 1 | -1; depth: Axis; depthSign: 1 | -1; label: string }> = {
   top: { u: 'x', v: 'y', su: 1, sv: -1, depth: 'z', depthSign: 1, label: 'Top (looking down)' },
   front: { u: 'x', v: 'z', su: 1, sv: -1, depth: 'y', depthSign: -1, label: 'Front' },
   side: { u: 'y', v: 'z', su: 1, sv: -1, depth: 'x', depthSign: 1, label: 'Side (from the right)' },
+  back: { u: 'x', v: 'z', su: -1, sv: -1, depth: 'y', depthSign: 1, label: 'Back' },
+  left: { u: 'y', v: 'z', su: -1, sv: -1, depth: 'x', depthSign: -1, label: 'Left side' },
+  bottom: { u: 'x', v: 'y', su: 1, sv: 1, depth: 'z', depthSign: -1, label: 'Bottom (looking up)' },
 };
+
+export const VIEW_NAMES: Record<ViewId, string> = {
+  '3d': '3D',
+  '3d-back': '3D from behind',
+  top: 'Top',
+  front: 'Front',
+  side: 'Side (right)',
+  back: 'Back',
+  left: 'Left side',
+  bottom: 'Bottom',
+};
+
+export const is3D = (v: ViewId): v is View3D => v === '3d' || v === '3d-back';
+
+/** The flat view whose axes the arrow keys follow while a view is active. */
+export function nudgeView(v: ViewId): OrthoView {
+  return v === '3d' ? 'front' : v === '3d-back' ? 'back' : v;
+}
+
+/** World direction pointing out of the screen toward the viewer of a flat view. */
+export function viewNormal(view: OrthoView): Vec3 {
+  const a = VIEW_AXES[view];
+  return { x: 0, y: 0, z: 0, [a.depth]: a.depthSign };
+}
 
 export function project2(view: OrthoView, p: Vec3): { x: number; y: number } {
   const a = VIEW_AXES[view];

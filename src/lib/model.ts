@@ -343,6 +343,9 @@ export interface WoodPart {
   grain?: boolean;
 }
 
+export type WoodViewId = 'top' | 'front' | 'side' | 'back' | 'left' | 'bottom' | '3d' | '3d-back';
+export type WoodFifthView = '3d-back' | 'back' | 'left' | 'bottom';
+
 export interface WoodSettings {
   units: Units;
   kerf: number;
@@ -350,7 +353,11 @@ export interface WoodSettings {
   snap: boolean;
   showDims: boolean;
   layout: 'quad' | 'single';
-  activeView: 'top' | 'front' | 'side' | '3d';
+  activeView: WoodViewId;
+  /** show a 5th view (beside the four) that looks at the other side of the project */
+  fifth?: boolean;
+  /** what the 5th view shows; defaults to '3d-back' */
+  fifthView?: WoodFifthView;
   currency: string;
   taxPct: number;
 }

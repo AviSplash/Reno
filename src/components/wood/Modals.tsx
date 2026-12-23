@@ -227,13 +227,15 @@ function PlanDiagram({ plan, units, currency }: { plan: StockPlan; units: Units;
 }
 
 const KEYS: [string, string][] = [
-  ['Click / Shift+click', 'Select / add to selection'],
+  ['Click / Ctrl+click', 'Select / add or remove (Shift+click too)'],
   ['Drag a part (2D view)', 'Move it (snaps to other parts)'],
   ['Drag a square handle', 'Change its size'],
+  ['Drag the round handle', 'Rotate in that view (15° steps)'],
   ['Drag empty space', 'Pan the view'],
   ['Scroll', 'Zoom'],
   ['Double-click a 2D view', 'Fit that view'],
   ['3D: drag / right-drag', 'Orbit / pan'],
+  ['3D: drag a ring', 'Rotate the selection (15° steps)'],
   ['B', 'Add a board'],
   ['Del', 'Delete'],
   ['Ctrl+C / Ctrl+V', 'Copy / paste parts (also between projects)'],
@@ -243,7 +245,7 @@ const KEYS: [string, string][] = [
   ['Arrows', 'Nudge in the active view (Shift: ×8)'],
   ['L', 'Lock / unlock'],
   ['0', 'Fit all views'],
-  ['Alt while dragging', 'No snapping (1/32")'],
+  ['Alt while dragging', 'No snapping (1/32", 1°)'],
 ];
 
 function HelpModal({ onClose }: { onClose: () => void }) {
@@ -259,6 +261,13 @@ function HelpModal({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-3 space-y-1 text-[12px] text-zinc-600">
         <p>X runs left–right, Y runs front–back, Z is up. Every part is a box: set its size and position, or drag it in the Top, Front and Side views.</p>
+        <p>
+          Rotating turns the selection about its middle. Several selected parts turn together as one piece. Locked parts can&apos;t be rotated.
+        </p>
+        <p>
+          In the four-view layout, the 5th-view button adds a view of the other side of the project: 3D from behind, Back, Left side or Bottom. You can select, move and rotate parts there
+          too. In one-view layout, pick those views from the list.
+        </p>
         <p>On a Mac, use Cmd in place of Ctrl.</p>
         <p>Lumber uses actual sizes (a 2x4 is 1-1/2&quot; × 3-1/2&quot;). Change prices and sizes in the Stock tab.</p>
       </div>

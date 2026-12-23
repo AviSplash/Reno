@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CircleHelp, Grid2x2, Magnet, Maximize, PanelRight, Plus, Redo2, Scissors, ShoppingCart, Square, Undo2 } from 'lucide-react';
-import type { AnyProject, WoodProject } from '@/lib/model';
+import { ArrowLeft, CircleHelp, Columns3, Grid2x2, Magnet, Maximize, PanelRight, Plus, Redo2, Scissors, ShoppingCart, Square, Undo2 } from 'lucide-react';
+import type { AnyProject, WoodFifthView, WoodProject } from '@/lib/model';
 import { formatMoney } from '@/lib/units';
 import { woodShoppingList } from '@/lib/wood';
 import { clearBackup, loadProject, readBackup } from '@/lib/client/storage';
@@ -16,7 +16,7 @@ import { OrthoViewPane } from './OrthoView';
 import { PartPanel, PartsList, ProjectPanel, StockPanel } from './Panels';
 import { WoodModals } from './Modals';
 import { Wood3D } from './Wood3D';
-import { useWood, VIEW_AXES, type ViewId, type WoodTab } from './store';
+import { is3D, nudgeView, useWood, VIEW_AXES, VIEW_NAMES, type OrthoView, type ViewId, type WoodTab } from './store';
 
 const woodSaveApi: SaveStoreApi = {
   getState: () => useWood.getState(),
@@ -97,8 +97,7 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       let handled = true;
-      const view = s.activeView === '3d' ? 'front' : s.activeView;
-      const ax = VIEW_AXES[view];
+      const ax = VIEW_AXES[nudgeView(s.activeView)];
       const step = (s.project!.settings.snap ? s.project!.settings.grid : 1 / 16) * (e.shiftKey ? 8 : 1);
       if (mod && k === 'z' && !e.shiftKey) s.undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) s.redo();
@@ -146,6 +145,7 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
 
   const views: ViewId[] = ['top', '3d', 'front', 'side'];
   const single: ViewId = activeView;
+  const fifth = layout === 'quad' && !!p.settings.fifth;
   const boards = p.stock.filter((x) => x.kind === 'board');
   const sheets = p.stock.filter((x) => x.kind === 'sheet');
 
@@ -184,19 +184,33 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
         >
           {layout === 'quad' ? <Square size={14} /> : <Grid2x2 size={14} />}
         </button>
+        {layout === 'quad' && (
+          <button
+            className={cx('btn btn-ghost px-1.5', fifth && 'text-blue-700')}
+            title={fifth ? 'Hide the 5th view' : 'Add a 5th view of the other side (3D from behind, back, left or bottom)'}
+            onClick={() => {
+              const s = useWood.getState();
+              s.set({ refitOnResize: s.refitOnResize + 1 });
+              s.mutate((d) => void (d.settings.fifth = !d.settings.fifth), false);
+            }}
+          >
+            <Columns3 size={14} />
+          </button>
+        )}
         {layout === 'single' && (
           <select
-            className="inp h-7 w-24"
+            className="inp h-7 w-32"
             value={single}
             onChange={(e) => {
               set({ activeView: e.target.value as ViewId });
             }}
             onKeyDown={(e) => e.stopPropagation()}
           >
-            <option value="3d">3D</option>
-            <option value="top">Top</option>
-            <option value="front">Front</option>
-            <option value="side">Side</option>
+            {(['3d', '3d-back', 'top', 'front', 'side', 'back', 'left', 'bottom'] as ViewId[]).map((v) => (
+              <option key={v} value={v}>
+                {VIEW_NAMES[v]}
+              </option>
+            ))}
           </select>
         )}
         <button className="btn btn-ghost px-1.5" onClick={() => set({ fitToken: useWood.getState().fitToken + 1 })} title="Fit all views (0)">
@@ -254,15 +268,20 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 bg-zinc-300">
           {layout === 'quad' ? (
-            <div className="grid h-full grid-cols-1 grid-rows-4 gap-px md:grid-cols-2 md:grid-rows-2">
+            <div className={cx('grid h-full grid-cols-1 gap-px', fifth ? 'grid-rows-5 md:grid-cols-3 md:grid-rows-2' : 'grid-rows-4 md:grid-cols-2 md:grid-rows-2')}>
               {views.map((v) => (
                 <div key={v} className="min-h-0 min-w-0">
-                  {v === '3d' ? <Wood3D /> : <OrthoViewPane view={v} compact />}
+                  {v === '3d' ? <Wood3D /> : <OrthoViewPane view={v as OrthoView} compact />}
                 </div>
               ))}
+              {fifth && (
+                <div className="min-h-0 min-w-0 md:col-start-3 md:row-span-2 md:row-start-1">
+                  <FifthPane view={p.settings.fifthView ?? '3d-back'} />
+                </div>
+              )}
             </div>
-          ) : single === '3d' ? (
-            <Wood3D />
+          ) : is3D(single) ? (
+            <Wood3D key={single} id={single} />
           ) : (
             <OrthoViewPane key={single} view={single} />
           )}
@@ -310,6 +329,31 @@ function Shell({ backup, dropBackup }: { backup: AnyProject | null; dropBackup: 
         )}
       </div>
       <WoodModals />
+    </div>
+  );
+}
+
+const FIFTH_VIEWS: WoodFifthView[] = ['3d-back', 'back', 'left', 'bottom'];
+
+/** Optional 5th view for the far side of the project: you can orbit, select and rotate parts there too. */
+function FifthPane({ view }: { view: WoodFifthView }) {
+  return (
+    <div className="relative h-full w-full">
+      {is3D(view) ? <Wood3D key={view} id={view} labelInset /> : <OrthoViewPane key={view} view={view} compact />}
+      <select
+        className="inp absolute top-1 right-1.5 z-20 h-6 w-auto py-0 pr-1 text-[11px]"
+        value={view}
+        title="What the 5th view shows"
+        onChange={(e) => useWood.getState().mutate((d) => void (d.settings.fifthView = e.target.value as WoodFifthView), false)}
+        onKeyDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {FIFTH_VIEWS.map((v) => (
+          <option key={v} value={v}>
+            {VIEW_NAMES[v]}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
